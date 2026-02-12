@@ -1,35 +1,59 @@
-import { createClient } from "@/lib/supabase/server";
+import { requireAuth } from "@/lib/auth/session";
+import { db } from "@/lib/db";
+import { leases } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, AlertCircle, Clock, DollarSign } from "lucide-react";
 
 export default async function LandlordPaymentsPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireAuth();
 
-  const { data: payments } = await supabase
-    .from("payments")
-    .select(
-      "*, leases!inner(landlord_id, units(unit_number, properties(name))), profiles:tenant_id(email, full_name)"
-    )
-    .eq("leases.landlord_id", user!.id)
-    .order("due_date", { ascending: false });
+  // Get all leases for this landlord with payments, tenants, and property info
+  const landlordLeases = await db.query.leases.findMany({
+    where: eq(leases.landlordId, user.id),
+    with: {
+      payments: {
+        with: {
+          tenant: true,
+        },
+      },
+      unit: {
+        with: {
+          property: true,
+        },
+      },
+    },
+  });
+
+  // Flatten payments with their associated lease/unit/property info
+  const allPayments = landlordLeases.flatMap((lease) =>
+    lease.payments.map((payment) => ({
+      ...payment,
+      lease,
+      unit: lease.unit,
+      property: lease.unit?.property,
+    }))
+  );
+
+  // Sort by due date descending
+  allPayments.sort(
+    (a, b) => new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime()
+  );
 
   const totalCollected =
-    payments
-      ?.filter((p) => p.status === "paid")
+    allPayments
+      .filter((p) => p.status === "paid")
       .reduce((sum, p) => sum + Number(p.amount), 0) || 0;
 
   const totalPending =
-    payments
-      ?.filter((p) => p.status === "pending")
+    allPayments
+      .filter((p) => p.status === "pending")
       .reduce((sum, p) => sum + Number(p.amount), 0) || 0;
 
   const totalOverdue =
-    payments
-      ?.filter((p) => p.status === "overdue")
+    allPayments
+      .filter((p) => p.status === "overdue")
       .reduce((sum, p) => sum + Number(p.amount), 0) || 0;
 
   return (
@@ -90,7 +114,7 @@ export default async function LandlordPaymentsPage() {
           <CardTitle>All Payments</CardTitle>
         </CardHeader>
         <CardContent>
-          {!payments || payments.length === 0 ? (
+          {allPayments.length === 0 ? (
             <div className="text-center py-8">
               <DollarSign className="h-12 w-12 text-muted-foreground mx-auto mb-3" />
               <p className="text-muted-foreground">No payments recorded yet</p>
@@ -118,46 +142,39 @@ export default async function LandlordPaymentsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {payments.map((payment) => {
-                    const tenant = payment.profiles as Record<string, unknown> | null;
-                    const lease = payment.leases as Record<string, unknown>;
-                    const unit = lease?.units as Record<string, unknown> | null;
-                    const property = unit?.properties as Record<string, unknown> | null;
-
-                    return (
-                      <tr
-                        key={payment.id}
-                        className="border-b last:border-0"
-                      >
-                        <td className="py-3 px-2">
-                          {(tenant?.full_name as string) || (tenant?.email as string) || "N/A"}
-                        </td>
-                        <td className="py-3 px-2 text-muted-foreground">
-                          {(property?.name as string) || "N/A"} - Unit{" "}
-                          {(unit?.unit_number as string) || "N/A"}
-                        </td>
-                        <td className="py-3 px-2">
-                          {new Date(payment.due_date).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 px-2 font-medium">
-                          ${Number(payment.amount).toLocaleString()}
-                        </td>
-                        <td className="py-3 px-2">
-                          <Badge
-                            variant={
-                              payment.status === "paid"
-                                ? "default"
-                                : payment.status === "overdue"
-                                  ? "destructive"
-                                  : "secondary"
-                            }
-                          >
-                            {payment.status}
-                          </Badge>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {allPayments.map((payment) => (
+                    <tr
+                      key={payment.id}
+                      className="border-b last:border-0"
+                    >
+                      <td className="py-3 px-2">
+                        {payment.tenant?.fullName || payment.tenant?.email || "N/A"}
+                      </td>
+                      <td className="py-3 px-2 text-muted-foreground">
+                        {payment.property?.name || "N/A"} - Unit{" "}
+                        {payment.unit?.unitNumber || "N/A"}
+                      </td>
+                      <td className="py-3 px-2">
+                        {new Date(payment.dueDate).toLocaleDateString()}
+                      </td>
+                      <td className="py-3 px-2 font-medium">
+                        ${Number(payment.amount).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-2">
+                        <Badge
+                          variant={
+                            payment.status === "paid"
+                              ? "default"
+                              : payment.status === "overdue"
+                                ? "destructive"
+                                : "secondary"
+                          }
+                        >
+                          {payment.status}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>

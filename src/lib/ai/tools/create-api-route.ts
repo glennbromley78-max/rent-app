@@ -4,7 +4,7 @@ import { z } from "zod";
 export const createApiRouteTool = tool({
   description:
     "Create a new API route handler for the rent tracker app. Use this for backend endpoints that handle data operations like CRUD for payments, maintenance requests, etc.",
-  parameters: z.object({
+  inputSchema: z.object({
     name: z
       .string()
       .describe(

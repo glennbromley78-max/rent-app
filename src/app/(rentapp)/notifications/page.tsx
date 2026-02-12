@@ -1,7 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase/client";
+import {
+  getMyNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+} from "@/lib/actions/notifications";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -14,8 +18,8 @@ interface Notification {
   type: string;
   title: string;
   message: string;
-  is_read: boolean;
-  created_at: string;
+  isRead: boolean;
+  createdAt: Date;
 }
 
 const typeIcons: Record<string, React.ReactNode> = {
@@ -30,58 +34,46 @@ const typeIcons: Record<string, React.ReactNode> = {
 export default function NotificationsPage() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
-  const supabase = createClient();
 
   useEffect(() => {
     loadNotifications();
   }, []);
 
   async function loadNotifications() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-
-    const { data } = await supabase
-      .from("notifications")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
-
-    setNotifications(data || []);
-    setLoading(false);
+    try {
+      const data = await getMyNotifications();
+      setNotifications(data as Notification[]);
+    } catch {
+      // silently fail
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function markAllRead() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-
-    await supabase
-      .from("notifications")
-      .update({ is_read: true })
-      .eq("user_id", user.id)
-      .eq("is_read", false);
-
-    setNotifications((prev) =>
-      prev.map((n) => ({ ...n, is_read: true }))
-    );
-    toast.success("All notifications marked as read");
+    try {
+      await markAllNotificationsRead();
+      setNotifications((prev) =>
+        prev.map((n) => ({ ...n, isRead: true }))
+      );
+      toast.success("All notifications marked as read");
+    } catch {
+      toast.error("Failed to mark notifications as read");
+    }
   }
 
   async function markRead(id: string) {
-    await supabase
-      .from("notifications")
-      .update({ is_read: true })
-      .eq("id", id);
-
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
-    );
+    try {
+      await markNotificationRead(id);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+      );
+    } catch {
+      // silently fail
+    }
   }
 
-  const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   return (
     <div className="p-6 space-y-6">
@@ -129,9 +121,9 @@ export default function NotificationsPage() {
               key={notification.id}
               className={cn(
                 "cursor-pointer transition-colors",
-                !notification.is_read && "border-primary/30 bg-primary/5"
+                !notification.isRead && "border-primary/30 bg-primary/5"
               )}
-              onClick={() => !notification.is_read && markRead(notification.id)}
+              onClick={() => !notification.isRead && markRead(notification.id)}
             >
               <CardContent className="flex items-start gap-3 py-4">
                 <div className="shrink-0 mt-0.5">
@@ -144,12 +136,12 @@ export default function NotificationsPage() {
                     <p
                       className={cn(
                         "text-sm",
-                        !notification.is_read ? "font-semibold" : "font-medium"
+                        !notification.isRead ? "font-semibold" : "font-medium"
                       )}
                     >
                       {notification.title}
                     </p>
-                    {!notification.is_read && (
+                    {!notification.isRead && (
                       <Badge variant="default" className="text-xs px-1.5 py-0">
                         New
                       </Badge>
@@ -159,7 +151,7 @@ export default function NotificationsPage() {
                     {notification.message}
                   </p>
                   <p className="text-xs text-muted-foreground mt-1">
-                    {new Date(notification.created_at).toLocaleString()}
+                    {new Date(notification.createdAt).toLocaleString()}
                   </p>
                 </div>
               </CardContent>

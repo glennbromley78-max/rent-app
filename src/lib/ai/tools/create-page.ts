@@ -4,7 +4,7 @@ import { z } from "zod";
 export const createPageTool = tool({
   description:
     "Create a new page for the rent tracker app. Pages are full routes in the Next.js App Router. Use this for dashboard, payments, lease, maintenance, landlord pages, etc.",
-  parameters: z.object({
+  inputSchema: z.object({
     name: z
       .string()
       .describe('The page name, e.g., "Tenant Dashboard", "Payment History"'),

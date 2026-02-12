@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
+import { useSession } from "next-auth/react";
+import { getMyProjects, createMyProject } from "@/lib/actions/projects";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -31,7 +32,7 @@ interface Project {
   name: string;
   description: string | null;
   status: string;
-  updated_at: string;
+  updatedAt: Date;
 }
 
 export default function BuilderHome() {
@@ -41,53 +42,34 @@ export default function BuilderHome() {
   const [creating, setCreating] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const router = useRouter();
-  const supabase = createClient();
+  const { data: session } = useSession();
 
   useEffect(() => {
+    if (!session?.user) return;
+
     async function loadProjects() {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { data } = await supabase
-        .from("projects")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("updated_at", { ascending: false });
-
-      setProjects(data || []);
-      setLoading(false);
+      try {
+        const data = await getMyProjects();
+        setProjects(data as Project[]);
+      } catch {
+        // silently fail
+      } finally {
+        setLoading(false);
+      }
     }
     loadProjects();
-  }, [supabase]);
+  }, [session]);
 
   async function handleCreate() {
     setCreating(true);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-
-    const { data, error } = await supabase
-      .from("projects")
-      .insert({ user_id: user.id, name: newName })
-      .select()
-      .single();
-
-    if (error) {
+    try {
+      const project = await createMyProject(newName);
+      setDialogOpen(false);
+      router.push(`/builder/project/${project.id}`);
+    } catch {
       toast.error("Failed to create project");
       setCreating(false);
-      return;
     }
-
-    // Create initial conversation
-    await supabase
-      .from("conversations")
-      .insert({ project_id: data.id, title: "Getting Started" });
-
-    setDialogOpen(false);
-    router.push(`/builder/project/${data.id}`);
   }
 
   return (
@@ -193,7 +175,7 @@ export default function BuilderHome() {
                     <div className="flex items-center justify-between text-sm text-muted-foreground">
                       <span className="capitalize">{project.status}</span>
                       <span>
-                        {new Date(project.updated_at).toLocaleDateString()}
+                        {new Date(project.updatedAt).toLocaleDateString()}
                       </span>
                     </div>
                   </CardContent>

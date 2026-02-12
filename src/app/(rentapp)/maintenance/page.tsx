@@ -1,7 +1,11 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase/client";
+import {
+  getMyMaintenanceRequests,
+  submitMaintenanceRequest,
+  getActiveLease,
+} from "@/lib/actions/maintenance";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,8 +37,8 @@ interface MaintenanceRequest {
   description: string;
   priority: string;
   status: string;
-  created_at: string;
-  updated_at: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export default function MaintenancePage() {
@@ -45,70 +49,52 @@ export default function MaintenancePage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState("medium");
-  const supabase = createClient();
 
   useEffect(() => {
     loadRequests();
   }, []);
 
   async function loadRequests() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-
-    const { data } = await supabase
-      .from("maintenance_requests")
-      .select("*")
-      .eq("tenant_id", user.id)
-      .order("created_at", { ascending: false });
-
-    setRequests(data || []);
-    setLoading(false);
+    try {
+      const data = await getMyMaintenanceRequests();
+      setRequests(data as MaintenanceRequest[]);
+    } catch {
+      // silently fail
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleSubmit() {
     setSubmitting(true);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
 
-    // Get the user's active lease to find the unit
-    const { data: lease } = await supabase
-      .from("leases")
-      .select("unit_id")
-      .eq("tenant_id", user.id)
-      .eq("status", "active")
-      .single();
+    try {
+      const lease = await getActiveLease();
 
-    if (!lease) {
-      toast.error("No active lease found");
+      if (!lease) {
+        toast.error("No active lease found");
+        setSubmitting(false);
+        return;
+      }
+
+      await submitMaintenanceRequest({
+        unitId: lease.unitId,
+        title,
+        description,
+        priority,
+      });
+
+      toast.success("Maintenance request submitted!");
+      setDialogOpen(false);
+      setTitle("");
+      setDescription("");
+      setPriority("medium");
       setSubmitting(false);
-      return;
-    }
-
-    const { error } = await supabase.from("maintenance_requests").insert({
-      unit_id: lease.unit_id,
-      tenant_id: user.id,
-      title,
-      description,
-      priority,
-    });
-
-    if (error) {
+      loadRequests();
+    } catch {
       toast.error("Failed to submit request");
       setSubmitting(false);
-      return;
     }
-
-    toast.success("Maintenance request submitted!");
-    setDialogOpen(false);
-    setTitle("");
-    setDescription("");
-    setPriority("medium");
-    setSubmitting(false);
-    loadRequests();
   }
 
   return (
@@ -241,7 +227,7 @@ export default function MaintenancePage() {
                   {req.description}
                 </p>
                 <p className="text-xs text-muted-foreground mt-2">
-                  Submitted {new Date(req.created_at).toLocaleDateString()}
+                  Submitted {new Date(req.createdAt).toLocaleDateString()}
                 </p>
               </CardContent>
             </Card>

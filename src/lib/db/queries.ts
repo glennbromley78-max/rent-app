@@ -1,43 +1,42 @@
-import { createClient } from "@/lib/supabase/server";
+import { db } from "@/lib/db";
+import { eq, desc, asc, and, count, inArray } from "drizzle-orm";
+import {
+  projects,
+  conversations,
+  messages,
+  artifacts,
+  leases,
+  payments,
+  maintenanceRequests,
+  notifications,
+  properties,
+} from "./schema";
 
 // ============================================================
 // Project Queries
 // ============================================================
 
 export async function getProjects(userId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("projects")
-    .select("*")
-    .eq("user_id", userId)
-    .order("updated_at", { ascending: false });
-
-  if (error) throw error;
-  return data;
+  return db.query.projects.findMany({
+    where: eq(projects.userId, userId),
+    orderBy: [desc(projects.updatedAt)],
+  });
 }
 
 export async function getProject(projectId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("projects")
-    .select("*")
-    .eq("id", projectId)
-    .single();
-
-  if (error) throw error;
-  return data;
+  const result = await db.query.projects.findFirst({
+    where: eq(projects.id, projectId),
+  });
+  if (!result) throw new Error("Project not found");
+  return result;
 }
 
 export async function createProject(userId: string, name: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("projects")
-    .insert({ user_id: userId, name })
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data;
+  const [project] = await db
+    .insert(projects)
+    .values({ userId, name })
+    .returning();
+  return project;
 }
 
 // ============================================================
@@ -45,27 +44,18 @@ export async function createProject(userId: string, name: string) {
 // ============================================================
 
 export async function getConversations(projectId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("conversations")
-    .select("*")
-    .eq("project_id", projectId)
-    .order("created_at", { ascending: false });
-
-  if (error) throw error;
-  return data;
+  return db.query.conversations.findMany({
+    where: eq(conversations.projectId, projectId),
+    orderBy: [desc(conversations.createdAt)],
+  });
 }
 
 export async function createConversation(projectId: string, title?: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("conversations")
-    .insert({ project_id: projectId, title: title || "New Conversation" })
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data;
+  const [conversation] = await db
+    .insert(conversations)
+    .values({ projectId, title: title || "New Conversation" })
+    .returning();
+  return conversation;
 }
 
 // ============================================================
@@ -73,15 +63,10 @@ export async function createConversation(projectId: string, title?: string) {
 // ============================================================
 
 export async function getMessages(conversationId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("messages")
-    .select("*")
-    .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: true });
-
-  if (error) throw error;
-  return data;
+  return db.query.messages.findMany({
+    where: eq(messages.conversationId, conversationId),
+    orderBy: [asc(messages.createdAt)],
+  });
 }
 
 export async function saveMessage(
@@ -90,20 +75,16 @@ export async function saveMessage(
   content: string,
   parts?: unknown[]
 ) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("messages")
-    .insert({
-      conversation_id: conversationId,
+  const [message] = await db
+    .insert(messages)
+    .values({
+      conversationId,
       role,
       content,
       parts: parts || [],
     })
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data;
+    .returning();
+  return message;
 }
 
 // ============================================================
@@ -111,16 +92,13 @@ export async function saveMessage(
 // ============================================================
 
 export async function getActiveArtifacts(projectId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("artifacts")
-    .select("*")
-    .eq("project_id", projectId)
-    .eq("is_active", true)
-    .order("created_at", { ascending: true });
-
-  if (error) throw error;
-  return data;
+  return db.query.artifacts.findMany({
+    where: and(
+      eq(artifacts.projectId, projectId),
+      eq(artifacts.isActive, true)
+    ),
+    orderBy: [asc(artifacts.createdAt)],
+  });
 }
 
 export async function saveArtifact(artifact: {
@@ -131,50 +109,50 @@ export async function saveArtifact(artifact: {
   content: string;
   metadata?: Record<string, unknown>;
 }) {
-  const supabase = await createClient();
-
   // Deactivate previous versions at this file path
-  await supabase
-    .from("artifacts")
-    .update({ is_active: false })
-    .eq("project_id", artifact.projectId)
-    .eq("file_path", artifact.filePath);
+  await db
+    .update(artifacts)
+    .set({ isActive: false })
+    .where(
+      and(
+        eq(artifacts.projectId, artifact.projectId),
+        eq(artifacts.filePath, artifact.filePath)
+      )
+    );
 
   // Get the next version number
-  const { count } = await supabase
-    .from("artifacts")
-    .select("*", { count: "exact", head: true })
-    .eq("project_id", artifact.projectId)
-    .eq("file_path", artifact.filePath);
+  const [{ value: versionCount }] = await db
+    .select({ value: count() })
+    .from(artifacts)
+    .where(
+      and(
+        eq(artifacts.projectId, artifact.projectId),
+        eq(artifacts.filePath, artifact.filePath)
+      )
+    );
 
-  const { data, error } = await supabase
-    .from("artifacts")
-    .insert({
-      project_id: artifact.projectId,
-      message_id: artifact.messageId,
+  const [newArtifact] = await db
+    .insert(artifacts)
+    .values({
+      projectId: artifact.projectId,
+      messageId: artifact.messageId,
       type: artifact.type,
-      file_path: artifact.filePath,
+      filePath: artifact.filePath,
       content: artifact.content,
-      version: (count || 0) + 1,
+      version: Number(versionCount) + 1,
       metadata: artifact.metadata || {},
     })
-    .select()
-    .single();
+    .returning();
 
-  if (error) throw error;
-  return data;
+  return newArtifact;
 }
 
 export async function getArtifact(artifactId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("artifacts")
-    .select("*")
-    .eq("id", artifactId)
-    .single();
-
-  if (error) throw error;
-  return data;
+  const result = await db.query.artifacts.findFirst({
+    where: eq(artifacts.id, artifactId),
+  });
+  if (!result) throw new Error("Artifact not found");
+  return result;
 }
 
 // ============================================================
@@ -182,63 +160,85 @@ export async function getArtifact(artifactId: string) {
 // ============================================================
 
 export async function getTenantLeases(tenantId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("leases")
-    .select("*, units(*, properties(*))")
-    .eq("tenant_id", tenantId)
-    .eq("status", "active");
-
-  if (error) throw error;
-  return data;
+  return db.query.leases.findMany({
+    where: and(
+      eq(leases.tenantId, tenantId),
+      eq(leases.status, "active")
+    ),
+    with: {
+      unit: {
+        with: {
+          property: true,
+        },
+      },
+    },
+  });
 }
 
 export async function getTenantPayments(tenantId: string, limit = 10) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("payments")
-    .select("*, leases(units(unit_number, properties(name)))")
-    .eq("tenant_id", tenantId)
-    .order("due_date", { ascending: false })
-    .limit(limit);
-
-  if (error) throw error;
-  return data;
+  return db.query.payments.findMany({
+    where: eq(payments.tenantId, tenantId),
+    orderBy: [desc(payments.dueDate)],
+    limit,
+    with: {
+      lease: {
+        with: {
+          unit: {
+            with: {
+              property: true,
+            },
+          },
+        },
+      },
+    },
+  });
 }
 
 export async function getTenantMaintenanceRequests(tenantId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("maintenance_requests")
-    .select("*, units(unit_number, properties(name))")
-    .eq("tenant_id", tenantId)
-    .order("created_at", { ascending: false });
+  return db.query.maintenanceRequests.findMany({
+    where: eq(maintenanceRequests.tenantId, tenantId),
+    orderBy: [desc(maintenanceRequests.createdAt)],
+    with: {
+      unit: {
+        with: {
+          property: true,
+        },
+      },
+    },
+  });
+}
 
-  if (error) throw error;
-  return data;
+export async function getOpenMaintenanceRequests(tenantId: string) {
+  return db.query.maintenanceRequests.findMany({
+    where: and(
+      eq(maintenanceRequests.tenantId, tenantId),
+      inArray(maintenanceRequests.status, ["open", "in_progress"])
+    ),
+  });
 }
 
 export async function getUserNotifications(userId: string, limit = 20) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("notifications")
-    .select("*")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  return db.query.notifications.findMany({
+    where: eq(notifications.userId, userId),
+    orderBy: [desc(notifications.createdAt)],
+    limit,
+  });
+}
 
-  if (error) throw error;
-  return data;
+export async function getUnreadNotificationCount(userId: string) {
+  const [{ value }] = await db
+    .select({ value: count() })
+    .from(notifications)
+    .where(
+      and(eq(notifications.userId, userId), eq(notifications.isRead, false))
+    );
+  return Number(value);
 }
 
 export async function getLandlordProperties(landlordId: string) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("properties")
-    .select("*, units(*)")
-    .eq("landlord_id", landlordId)
-    .order("created_at", { ascending: false });
-
-  if (error) throw error;
-  return data;
+  return db.query.properties.findMany({
+    where: eq(properties.landlordId, landlordId),
+    orderBy: [desc(properties.createdAt)],
+    with: { units: true },
+  });
 }

@@ -1,21 +1,27 @@
-import { createClient } from "@/lib/supabase/server";
+import { requireAuth } from "@/lib/auth/session";
+import { db } from "@/lib/db";
+import { leases } from "@/lib/db/schema";
+import { eq, desc } from "drizzle-orm";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { FileText, CalendarDays, Building2, DollarSign } from "lucide-react";
 
 export default async function LeasePage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireAuth();
 
-  const { data: leases } = await supabase
-    .from("leases")
-    .select("*, units(*, properties(*))")
-    .eq("tenant_id", user!.id)
-    .order("start_date", { ascending: false });
+  const leaseList = await db.query.leases.findMany({
+    where: eq(leases.tenantId, user.id),
+    orderBy: [desc(leases.startDate)],
+    with: {
+      unit: {
+        with: {
+          property: true,
+        },
+      },
+    },
+  });
 
-  const activeLease = leases?.find((l) => l.status === "active");
+  const activeLease = leaseList.find((l) => l.status === "active");
 
   return (
     <div className="p-6 space-y-6">
@@ -52,11 +58,9 @@ export default async function LeasePage() {
                 <div>
                   <p className="text-sm font-medium">Property</p>
                   <p className="text-sm text-muted-foreground">
-                    {(activeLease.units as Record<string, unknown>)?.properties
-                      ? ((activeLease.units as Record<string, unknown>).properties as Record<string, unknown>).name as string
-                      : "N/A"}
+                    {activeLease.unit?.property?.name || "N/A"}
                     {" - Unit "}
-                    {(activeLease.units as Record<string, unknown>)?.unit_number as string || "N/A"}
+                    {activeLease.unit?.unitNumber || "N/A"}
                   </p>
                 </div>
               </div>
@@ -65,8 +69,8 @@ export default async function LeasePage() {
                 <div>
                   <p className="text-sm font-medium">Lease Term</p>
                   <p className="text-sm text-muted-foreground">
-                    {new Date(activeLease.start_date).toLocaleDateString()} -{" "}
-                    {new Date(activeLease.end_date).toLocaleDateString()}
+                    {new Date(activeLease.startDate).toLocaleDateString()} -{" "}
+                    {new Date(activeLease.endDate).toLocaleDateString()}
                   </p>
                 </div>
               </div>
@@ -75,7 +79,7 @@ export default async function LeasePage() {
                 <div>
                   <p className="text-sm font-medium">Monthly Rent</p>
                   <p className="text-2xl font-bold">
-                    ${Number(activeLease.monthly_rent).toLocaleString()}
+                    ${Number(activeLease.monthlyRent).toLocaleString()}
                   </p>
                 </div>
               </div>
@@ -94,26 +98,26 @@ export default async function LeasePage() {
                     Security Deposit
                   </p>
                   <p className="font-medium">
-                    ${Number(activeLease.security_deposit).toLocaleString()}
+                    ${Number(activeLease.securityDeposit).toLocaleString()}
                   </p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Bedrooms</p>
                   <p className="font-medium">
-                    {(activeLease.units as Record<string, unknown>)?.bedrooms as number || "N/A"}
+                    {activeLease.unit?.bedrooms || "N/A"}
                   </p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Bathrooms</p>
                   <p className="font-medium">
-                    {(activeLease.units as Record<string, unknown>)?.bathrooms as string || "N/A"}
+                    {activeLease.unit?.bathrooms || "N/A"}
                   </p>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Square Feet</p>
                   <p className="font-medium">
-                    {(activeLease.units as Record<string, unknown>)?.square_feet
-                      ? `${(activeLease.units as Record<string, unknown>).square_feet} sq ft`
+                    {activeLease.unit?.squareFeet
+                      ? `${activeLease.unit.squareFeet} sq ft`
                       : "N/A"}
                   </p>
                 </div>
@@ -122,14 +126,14 @@ export default async function LeasePage() {
           </Card>
 
           {/* Past Leases */}
-          {leases && leases.length > 1 && (
+          {leaseList.length > 1 && (
             <Card className="md:col-span-2">
               <CardHeader>
                 <CardTitle className="text-lg">Lease History</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
-                  {leases
+                  {leaseList
                     .filter((l) => l.status !== "active")
                     .map((lease) => (
                       <div
@@ -138,11 +142,11 @@ export default async function LeasePage() {
                       >
                         <div>
                           <p className="text-sm font-medium">
-                            ${Number(lease.monthly_rent).toLocaleString()}/mo
+                            ${Number(lease.monthlyRent).toLocaleString()}/mo
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            {new Date(lease.start_date).toLocaleDateString()} -{" "}
-                            {new Date(lease.end_date).toLocaleDateString()}
+                            {new Date(lease.startDate).toLocaleDateString()} -{" "}
+                            {new Date(lease.endDate).toLocaleDateString()}
                           </p>
                         </div>
                         <Badge variant="secondary">{lease.status}</Badge>

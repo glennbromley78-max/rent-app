@@ -1,6 +1,6 @@
 "use client";
 
-import { type Message } from "ai";
+import { type UIMessage } from "ai";
 import { Bot, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
@@ -8,11 +8,21 @@ import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 interface ChatMessageProps {
-  message: Message;
+  message: UIMessage;
+}
+
+function getTextContent(message: UIMessage): string {
+  return message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => (part as { type: "text"; text: string }).text)
+    .join("");
 }
 
 export function ChatMessage({ message }: ChatMessageProps) {
   const isAssistant = message.role === "assistant";
+  const textContent = getTextContent(message);
+
+  if (!textContent) return null;
 
   return (
     <div
@@ -72,11 +82,11 @@ export function ChatMessage({ message }: ChatMessageProps) {
                 },
               }}
             >
-              {message.content}
+              {textContent}
             </ReactMarkdown>
           </div>
         ) : (
-          <p className="whitespace-pre-wrap">{message.content}</p>
+          <p className="whitespace-pre-wrap">{textContent}</p>
         )}
       </div>
 

@@ -1,4 +1,7 @@
-import { createClient } from "@/lib/supabase/server";
+import { requireAuth } from "@/lib/auth/session";
+import { db } from "@/lib/db";
+import { payments, leases, units, properties } from "@/lib/db/schema";
+import { eq, desc } from "drizzle-orm";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -9,30 +12,37 @@ import {
 } from "lucide-react";
 
 export default async function PaymentsPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireAuth();
 
-  const { data: payments } = await supabase
-    .from("payments")
-    .select("*, leases(units(unit_number, properties(name)))")
-    .eq("tenant_id", user!.id)
-    .order("due_date", { ascending: false });
+  const paymentList = await db.query.payments.findMany({
+    where: eq(payments.tenantId, user.id),
+    orderBy: [desc(payments.dueDate)],
+    with: {
+      lease: {
+        with: {
+          unit: {
+            with: {
+              property: true,
+            },
+          },
+        },
+      },
+    },
+  });
 
   const totalPaid =
-    payments
-      ?.filter((p) => p.status === "paid")
+    paymentList
+      .filter((p) => p.status === "paid")
       .reduce((sum, p) => sum + Number(p.amount), 0) || 0;
 
   const totalPending =
-    payments
-      ?.filter((p) => p.status === "pending")
+    paymentList
+      .filter((p) => p.status === "pending")
       .reduce((sum, p) => sum + Number(p.amount), 0) || 0;
 
   const totalOverdue =
-    payments
-      ?.filter((p) => p.status === "overdue")
+    paymentList
+      .filter((p) => p.status === "overdue")
       .reduce((sum, p) => sum + Number(p.amount), 0) || 0;
 
   return (
@@ -95,7 +105,7 @@ export default async function PaymentsPage() {
           <CardTitle>All Payments</CardTitle>
         </CardHeader>
         <CardContent>
-          {!payments || payments.length === 0 ? (
+          {paymentList.length === 0 ? (
             <div className="text-center py-8">
               <DollarSign className="h-12 w-12 text-muted-foreground mx-auto mb-3" />
               <p className="text-muted-foreground">No payments yet</p>
@@ -123,10 +133,10 @@ export default async function PaymentsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {payments.map((payment) => (
+                  {paymentList.map((payment) => (
                     <tr key={payment.id} className="border-b last:border-0">
                       <td className="py-3 px-2">
-                        {new Date(payment.due_date).toLocaleDateString()}
+                        {new Date(payment.dueDate).toLocaleDateString()}
                       </td>
                       <td className="py-3 px-2 font-medium">
                         ${Number(payment.amount).toLocaleString()}
@@ -145,12 +155,12 @@ export default async function PaymentsPage() {
                         </Badge>
                       </td>
                       <td className="py-3 px-2 text-muted-foreground">
-                        {payment.paid_date
-                          ? new Date(payment.paid_date).toLocaleDateString()
+                        {payment.paidDate
+                          ? new Date(payment.paidDate).toLocaleDateString()
                           : "--"}
                       </td>
                       <td className="py-3 px-2 text-muted-foreground capitalize">
-                        {payment.payment_method || "--"}
+                        {payment.paymentMethod || "--"}
                       </td>
                     </tr>
                   ))}

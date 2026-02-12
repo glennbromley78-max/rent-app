@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { useState, useEffect, useCallback } from "react";
+import { getProjectArtifacts } from "@/lib/actions/artifacts";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,10 +24,10 @@ interface ArtifactSidebarProps {
 interface Artifact {
   id: string;
   type: string;
-  file_path: string;
+  filePath: string;
   version: number;
-  is_active: boolean;
-  created_at: string;
+  isActive: boolean;
+  createdAt: Date;
 }
 
 const typeIcons: Record<string, React.ReactNode> = {
@@ -42,42 +42,23 @@ const typeIcons: Record<string, React.ReactNode> = {
 export function ArtifactSidebar({ projectId, onClose }: ArtifactSidebarProps) {
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const supabase = createClient();
+
+  const loadArtifacts = useCallback(async () => {
+    try {
+      const data = await getProjectArtifacts(projectId);
+      setArtifacts(data as Artifact[]);
+    } catch {
+      // silently fail
+    }
+  }, [projectId]);
 
   useEffect(() => {
-    async function loadArtifacts() {
-      const { data } = await supabase
-        .from("artifacts")
-        .select("id, type, file_path, version, is_active, created_at")
-        .eq("project_id", projectId)
-        .eq("is_active", true)
-        .order("file_path", { ascending: true });
-
-      setArtifacts(data || []);
-    }
     loadArtifacts();
 
-    // Subscribe to real-time changes
-    const channel = supabase
-      .channel(`artifacts-sidebar-${projectId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "artifacts",
-          filter: `project_id=eq.${projectId}`,
-        },
-        () => {
-          loadArtifacts();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [projectId, supabase]);
+    // Poll for changes every 5 seconds
+    const interval = setInterval(loadArtifacts, 5000);
+    return () => clearInterval(interval);
+  }, [loadArtifacts]);
 
   // Group artifacts by type
   const grouped = artifacts.reduce(
@@ -129,7 +110,7 @@ export function ArtifactSidebar({ projectId, onClose }: ArtifactSidebarProps) {
                   >
                     <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                     <span className="truncate font-mono">
-                      {artifact.file_path.split("/").pop()}
+                      {artifact.filePath.split("/").pop()}
                     </span>
                     <span className="text-muted-foreground ml-auto shrink-0">
                       v{artifact.version}

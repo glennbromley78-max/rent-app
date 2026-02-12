@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { getMyProperties, createProperty } from "@/lib/actions/properties";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,16 +26,23 @@ import {
 import { Building2, Plus, MapPin } from "lucide-react";
 import { toast } from "sonner";
 
+interface Unit {
+  id: string;
+  unitNumber: string;
+  status: string;
+  monthlyRent: string;
+}
+
 interface Property {
   id: string;
   name: string;
-  address_line1: string;
+  addressLine1: string;
   city: string;
   state: string;
-  zip_code: string;
-  property_type: string;
-  unit_count: number;
-  units?: { id: string; unit_number: string; status: string; monthly_rent: string }[];
+  zipCode: string;
+  propertyType: string;
+  unitCount: number;
+  units?: Unit[];
 }
 
 export default function PropertiesPage() {
@@ -43,7 +50,6 @@ export default function PropertiesPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const supabase = createClient();
 
   // Form state
   const [name, setName] = useState("");
@@ -58,53 +64,42 @@ export default function PropertiesPage() {
   }, []);
 
   async function loadProperties() {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
-
-    const { data } = await supabase
-      .from("properties")
-      .select("*, units(id, unit_number, status, monthly_rent)")
-      .eq("landlord_id", user.id)
-      .order("created_at", { ascending: false });
-
-    setProperties(data || []);
-    setLoading(false);
+    try {
+      const data = await getMyProperties();
+      setProperties(data as Property[]);
+    } catch {
+      // silently fail
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function handleCreate() {
     setSubmitting(true);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return;
 
-    const { error } = await supabase.from("properties").insert({
-      landlord_id: user.id,
-      name,
-      address_line1: address,
-      city,
-      state,
-      zip_code: zipCode,
-      property_type: propertyType,
-    });
+    try {
+      await createProperty({
+        name,
+        addressLine1: address,
+        city,
+        state,
+        zipCode,
+        propertyType,
+      });
 
-    if (error) {
+      toast.success("Property added!");
+      setDialogOpen(false);
+      setName("");
+      setAddress("");
+      setCity("");
+      setState("");
+      setZipCode("");
+      setSubmitting(false);
+      loadProperties();
+    } catch {
       toast.error("Failed to add property");
       setSubmitting(false);
-      return;
     }
-
-    toast.success("Property added!");
-    setDialogOpen(false);
-    setName("");
-    setAddress("");
-    setCity("");
-    setState("");
-    setZipCode("");
-    setSubmitting(false);
-    loadProperties();
   }
 
   return (
@@ -235,15 +230,15 @@ export default function PropertiesPage() {
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-lg">{property.name}</CardTitle>
                   <Badge variant="secondary" className="capitalize">
-                    {property.property_type}
+                    {property.propertyType}
                   </Badge>
                 </div>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <MapPin className="h-4 w-4" />
-                  {property.address_line1}, {property.city}, {property.state}{" "}
-                  {property.zip_code}
+                  {property.addressLine1}, {property.city}, {property.state}{" "}
+                  {property.zipCode}
                 </div>
                 {property.units && property.units.length > 0 && (
                   <div className="space-y-1">
@@ -261,8 +256,8 @@ export default function PropertiesPage() {
                           }
                           className="text-xs"
                         >
-                          {unit.unit_number} - $
-                          {Number(unit.monthly_rent).toLocaleString()}
+                          {unit.unitNumber} - $
+                          {Number(unit.monthlyRent).toLocaleString()}
                         </Badge>
                       ))}
                     </div>

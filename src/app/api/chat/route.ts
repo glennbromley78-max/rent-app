@@ -1,8 +1,12 @@
-import { streamText } from "ai";
+import { streamText, stepCountIs } from "ai";
 import { getModel } from "@/lib/ai/provider";
 import { builderTools } from "@/lib/ai/tools";
 import { BUILDER_SYSTEM_PROMPT } from "@/lib/ai/system-prompts";
-import { createClient } from "@/lib/supabase/server";
+import { auth } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { eq, and } from "drizzle-orm";
+import { projects } from "@/lib/db/schema";
+import { saveArtifact } from "@/lib/db/queries";
 
 export const maxDuration = 60;
 
@@ -10,10 +14,8 @@ export async function POST(req: Request) {
   const { messages, projectId } = await req.json();
 
   // Verify user is authenticated
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const session = await auth();
+  const user = session?.user;
 
   if (!user) {
     return new Response("Unauthorized", { status: 401 });
@@ -21,12 +23,12 @@ export async function POST(req: Request) {
 
   // Verify user owns this project
   if (projectId) {
-    const { data: project } = await supabase
-      .from("projects")
-      .select("id")
-      .eq("id", projectId)
-      .eq("user_id", user.id)
-      .single();
+    const project = await db.query.projects.findFirst({
+      where: and(
+        eq(projects.id, projectId),
+        eq(projects.userId, user.id)
+      ),
+    });
 
     if (!project) {
       return new Response("Project not found", { status: 404 });
@@ -38,24 +40,31 @@ export async function POST(req: Request) {
     system: BUILDER_SYSTEM_PROMPT,
     messages,
     tools: builderTools,
-    maxSteps: 5,
+    stopWhen: stepCountIs(5),
     onFinish: async ({ response }) => {
       // Save generated artifacts to the database
       for (const message of response.messages) {
         if (message.role === "tool") {
           for (const part of message.content) {
-            if (part.type === "tool-result" && typeof part.result === "object") {
-              const result = part.result as Record<string, unknown>;
-              if (result.code && result.filePath && projectId) {
-                await supabase.from("artifacts").insert({
-                  project_id: projectId,
-                  type: (result.type as string) || "component",
-                  file_path: result.filePath as string,
-                  content: result.code as string,
+            if (part.type === "tool-result") {
+              const partData = part as unknown as { result: Record<string, unknown> };
+              const toolResult = partData.result;
+              if (
+                toolResult &&
+                typeof toolResult === "object" &&
+                toolResult.code &&
+                toolResult.filePath &&
+                projectId
+              ) {
+                await saveArtifact({
+                  projectId: projectId,
+                  type: (toolResult.type as string) || "component",
+                  filePath: toolResult.filePath as string,
+                  content: toolResult.code as string,
                   metadata: {
-                    name: result.name,
-                    description: result.description,
-                    route: result.route,
+                    name: toolResult.name,
+                    description: toolResult.description,
+                    route: toolResult.route,
                   },
                 });
               }
@@ -66,5 +75,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return result.toDataStreamResponse();
+  return result.toTextStreamResponse();
 }

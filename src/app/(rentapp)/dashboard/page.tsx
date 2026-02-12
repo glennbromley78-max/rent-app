@@ -1,4 +1,10 @@
-import { createClient } from "@/lib/supabase/server";
+import { requireAuth } from "@/lib/auth/session";
+import {
+  getTenantLeases,
+  getTenantPayments,
+  getOpenMaintenanceRequests,
+  getUnreadNotificationCount,
+} from "@/lib/db/queries";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -11,36 +17,14 @@ import {
 } from "lucide-react";
 
 export default async function TenantDashboard() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await requireAuth();
 
   // Fetch tenant data
-  const { data: leases } = await supabase
-    .from("leases")
-    .select("*, units(*, properties(*))")
-    .eq("tenant_id", user!.id)
-    .eq("status", "active");
-
-  const { data: recentPayments } = await supabase
-    .from("payments")
-    .select("*")
-    .eq("tenant_id", user!.id)
-    .order("due_date", { ascending: false })
-    .limit(5);
-
-  const { data: maintenanceRequests, count: maintenanceCount } = await supabase
-    .from("maintenance_requests")
-    .select("*", { count: "exact" })
-    .eq("tenant_id", user!.id)
-    .in("status", ["open", "in_progress"]);
-
-  const { data: notifications, count: unreadCount } = await supabase
-    .from("notifications")
-    .select("*", { count: "exact" })
-    .eq("user_id", user!.id)
-    .eq("is_read", false);
+  const leases = await getTenantLeases(user.id);
+  const recentPayments = await getTenantPayments(user.id, 5);
+  const maintenanceRequests = await getOpenMaintenanceRequests(user.id);
+  const maintenanceCount = maintenanceRequests.length;
+  const unreadCount = await getUnreadNotificationCount(user.id);
 
   const activeLease = leases?.[0];
   const nextPayment = recentPayments?.find((p) => p.status === "pending");
@@ -50,7 +34,7 @@ export default async function TenantDashboard() {
       <div>
         <h1 className="text-3xl font-bold">Dashboard</h1>
         <p className="text-muted-foreground mt-1">
-          Welcome back, {user?.email}
+          Welcome back, {user.email}
         </p>
       </div>
 
@@ -71,7 +55,7 @@ export default async function TenantDashboard() {
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               {nextPayment
-                ? `Due ${new Date(nextPayment.due_date).toLocaleDateString()}`
+                ? `Due ${new Date(nextPayment.dueDate).toLocaleDateString()}`
                 : "No pending payments"}
             </p>
           </CardContent>
@@ -98,7 +82,7 @@ export default async function TenantDashboard() {
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               {activeLease
-                ? `Expires ${new Date(activeLease.end_date).toLocaleDateString()}`
+                ? `Expires ${new Date(activeLease.endDate).toLocaleDateString()}`
                 : "Contact your landlord"}
             </p>
           </CardContent>
@@ -164,7 +148,7 @@ export default async function TenantDashboard() {
                           ${Number(payment.amount).toLocaleString()}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {new Date(payment.due_date).toLocaleDateString()}
+                          {new Date(payment.dueDate).toLocaleDateString()}
                         </p>
                       </div>
                     </div>
@@ -206,7 +190,7 @@ export default async function TenantDashboard() {
                     <div>
                       <p className="text-sm font-medium">{req.title}</p>
                       <p className="text-xs text-muted-foreground">
-                        {new Date(req.created_at).toLocaleDateString()}
+                        {new Date(req.createdAt).toLocaleDateString()}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">

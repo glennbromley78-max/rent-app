@@ -4,7 +4,7 @@ import { z } from "zod";
 export const createComponentTool = tool({
   description:
     "Create a new React component for the rent tracker app. Use this to generate UI components like cards, forms, tables, charts, etc. The component code should be a complete, working TypeScript React component.",
-  parameters: z.object({
+  inputSchema: z.object({
     name: z
       .string()
       .describe(

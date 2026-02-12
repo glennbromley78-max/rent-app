@@ -14,13 +14,12 @@ import {
   DollarSign,
   LogOut,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import type { User } from "@supabase/supabase-js";
 
 interface AppSidebarProps {
-  user: User;
+  user: { id: string; email?: string; name?: string | null; role?: string };
 }
 
 const tenantNav = [
@@ -41,12 +40,11 @@ const landlordNav = [
 export function AppSidebar({ user }: AppSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const supabase = createClient();
   const isLandlord = pathname.startsWith("/landlord");
   const navItems = isLandlord ? landlordNav : tenantNav;
 
   async function handleSignOut() {
-    await supabase.auth.signOut();
+    await signOut({ redirect: false });
     router.push("/login");
     router.refresh();
   }
@@ -110,7 +108,7 @@ export function AppSidebar({ user }: AppSidebarProps) {
             {user.email?.[0]?.toUpperCase() || "U"}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium truncate">{user.email}</p>
+            <p className="text-sm font-medium truncate">{user.name || user.email}</p>
           </div>
         </div>
         <Button

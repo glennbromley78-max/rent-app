@@ -1,7 +1,8 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { useRef, useEffect } from "react";
+import { DefaultChatTransport } from "ai";
+import { useRef, useEffect, useState, useMemo } from "react";
 import { ChatMessage } from "@/components/builder/chat-message";
 import { ChatInput } from "@/components/builder/chat-input";
 import { Bot, Loader2 } from "lucide-react";
@@ -13,10 +14,19 @@ interface ChatPanelProps {
 
 export function ChatPanel({ projectId, onArtifactGenerated }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [input, setInput] = useState("");
 
-  const { messages, input, setInput, handleSubmit, status, stop } = useChat({
-    api: "/api/chat",
-    body: { projectId },
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/chat",
+        body: { projectId },
+      }),
+    [projectId]
+  );
+
+  const { messages, sendMessage, status, stop } = useChat({
+    transport,
     onFinish: () => {
       onArtifactGenerated?.();
     },
@@ -29,6 +39,13 @@ export function ChatPanel({ projectId, onArtifactGenerated }: ChatPanelProps) {
   }, [messages]);
 
   const isLoading = status === "streaming" || status === "submitted";
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!input.trim() || isLoading) return;
+    sendMessage({ text: input });
+    setInput("");
+  }
 
   return (
     <div className="flex flex-col h-full bg-background">

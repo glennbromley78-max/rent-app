@@ -58,7 +58,7 @@ export function Workspace({ projectId }: WorkspaceProps) {
         )}
 
         {/* Chat + Preview Split */}
-        <ResizablePanelGroup direction="horizontal" className="flex-1">
+        <ResizablePanelGroup orientation="horizontal" className="flex-1">
           <ResizablePanel defaultSize={45} minSize={30}>
             <ChatPanel
               projectId={projectId}

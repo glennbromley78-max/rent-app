@@ -13,24 +13,30 @@ import {
 import { relations } from "drizzle-orm";
 
 // ============================================================
-// Builder Tables
+// Users (replaces Supabase auth.users + profiles)
 // ============================================================
 
-export const profiles = pgTable("profiles", {
-  id: uuid("id").primaryKey(),
-  email: text("email").notNull(),
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
   fullName: text("full_name"),
   avatarUrl: text("avatar_url"),
   role: text("role").notNull().default("user"),
+  emailVerified: timestamp("email_verified", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ============================================================
+// Builder Tables
+// ============================================================
 
 export const projects = pgTable("projects", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id")
     .notNull()
-    .references(() => profiles.id, { onDelete: "cascade" }),
+    .references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull().default("Untitled Project"),
   description: text("description"),
   status: text("status").notNull().default("draft"),
@@ -93,7 +99,7 @@ export const properties = pgTable("properties", {
   id: uuid("id").primaryKey().defaultRandom(),
   landlordId: uuid("landlord_id")
     .notNull()
-    .references(() => profiles.id, { onDelete: "cascade" }),
+    .references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   addressLine1: text("address_line1").notNull(),
   addressLine2: text("address_line2"),
@@ -127,10 +133,10 @@ export const leases = pgTable("leases", {
     .references(() => units.id, { onDelete: "cascade" }),
   tenantId: uuid("tenant_id")
     .notNull()
-    .references(() => profiles.id, { onDelete: "cascade" }),
+    .references(() => users.id, { onDelete: "cascade" }),
   landlordId: uuid("landlord_id")
     .notNull()
-    .references(() => profiles.id),
+    .references(() => users.id),
   startDate: date("start_date").notNull(),
   endDate: date("end_date").notNull(),
   monthlyRent: numeric("monthly_rent", { precision: 10, scale: 2 }).notNull(),
@@ -153,7 +159,7 @@ export const payments = pgTable(
       .references(() => leases.id, { onDelete: "cascade" }),
     tenantId: uuid("tenant_id")
       .notNull()
-      .references(() => profiles.id),
+      .references(() => users.id),
     amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
     dueDate: date("due_date").notNull(),
     paidDate: date("paid_date"),
@@ -176,7 +182,7 @@ export const maintenanceRequests = pgTable("maintenance_requests", {
     .references(() => units.id, { onDelete: "cascade" }),
   tenantId: uuid("tenant_id")
     .notNull()
-    .references(() => profiles.id),
+    .references(() => users.id),
   title: text("title").notNull(),
   description: text("description").notNull(),
   priority: text("priority").notNull().default("medium"),
@@ -194,7 +200,7 @@ export const notifications = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id")
       .notNull()
-      .references(() => profiles.id, { onDelete: "cascade" }),
+      .references(() => users.id, { onDelete: "cascade" }),
     type: text("type").notNull(),
     title: text("title").notNull(),
     message: text("message").notNull(),
@@ -211,7 +217,7 @@ export const notifications = pgTable(
 // Relations
 // ============================================================
 
-export const profilesRelations = relations(profiles, ({ many }) => ({
+export const usersRelations = relations(users, ({ many }) => ({
   projects: many(projects),
   leases: many(leases, { relationName: "tenantLeases" }),
   properties: many(properties),
@@ -219,7 +225,7 @@ export const profilesRelations = relations(profiles, ({ many }) => ({
 }));
 
 export const projectsRelations = relations(projects, ({ one, many }) => ({
-  user: one(profiles, { fields: [projects.userId], references: [profiles.id] }),
+  user: one(users, { fields: [projects.userId], references: [users.id] }),
   conversations: many(conversations),
   artifacts: many(artifacts),
 }));
@@ -251,9 +257,9 @@ export const artifactsRelations = relations(artifacts, ({ one }) => ({
 }));
 
 export const propertiesRelations = relations(properties, ({ one, many }) => ({
-  landlord: one(profiles, {
+  landlord: one(users, {
     fields: [properties.landlordId],
-    references: [profiles.id],
+    references: [users.id],
   }),
   units: many(units),
 }));
@@ -269,23 +275,23 @@ export const unitsRelations = relations(units, ({ one, many }) => ({
 
 export const leasesRelations = relations(leases, ({ one, many }) => ({
   unit: one(units, { fields: [leases.unitId], references: [units.id] }),
-  tenant: one(profiles, {
+  tenant: one(users, {
     fields: [leases.tenantId],
-    references: [profiles.id],
+    references: [users.id],
     relationName: "tenantLeases",
   }),
-  landlord: one(profiles, {
+  landlord: one(users, {
     fields: [leases.landlordId],
-    references: [profiles.id],
+    references: [users.id],
   }),
   payments: many(payments),
 }));
 
 export const paymentsRelations = relations(payments, ({ one }) => ({
   lease: one(leases, { fields: [payments.leaseId], references: [leases.id] }),
-  tenant: one(profiles, {
+  tenant: one(users, {
     fields: [payments.tenantId],
-    references: [profiles.id],
+    references: [users.id],
   }),
 }));
 
@@ -296,16 +302,16 @@ export const maintenanceRequestsRelations = relations(
       fields: [maintenanceRequests.unitId],
       references: [units.id],
     }),
-    tenant: one(profiles, {
+    tenant: one(users, {
       fields: [maintenanceRequests.tenantId],
-      references: [profiles.id],
+      references: [users.id],
     }),
   })
 );
 
 export const notificationsRelations = relations(notifications, ({ one }) => ({
-  user: one(profiles, {
+  user: one(users, {
     fields: [notifications.userId],
-    references: [profiles.id],
+    references: [users.id],
   }),
 }));

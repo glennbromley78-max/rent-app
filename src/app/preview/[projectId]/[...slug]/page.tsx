@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getActiveArtifacts } from "@/lib/db/queries";
 import { notFound } from "next/navigation";
 
 interface PreviewPageProps {
@@ -12,15 +12,8 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
   const { projectId, slug } = await params;
   const route = "/" + (slug?.join("/") || "dashboard");
 
-  const supabase = await createClient();
-
   // Load all active artifacts for this project
-  const { data: artifacts } = await supabase
-    .from("artifacts")
-    .select("*")
-    .eq("project_id", projectId)
-    .eq("is_active", true)
-    .order("created_at", { ascending: true });
+  const artifacts = await getActiveArtifacts(projectId);
 
   if (!artifacts || artifacts.length === 0) {
     return (
@@ -111,18 +104,18 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
                         {artifact.type}
                       </span>
                       <span className="text-sm font-mono text-slate-600 ml-2">
-                        {artifact.file_path}
+                        {artifact.filePath}
                       </span>
                     </div>
                     <span className="text-xs text-slate-400">
                       v{artifact.version}
                     </span>
                   </div>
-                  {(artifact.metadata as Record<string, unknown>)?.description && (
+                  {(artifact.metadata as Record<string, unknown>)?.description ? (
                     <p className="text-sm text-slate-500">
-                      {(artifact.metadata as Record<string, unknown>).description as string}
+                      {String((artifact.metadata as Record<string, unknown>).description)}
                     </p>
-                  )}
+                  ) : null}
                   <details className="text-xs">
                     <summary className="cursor-pointer text-slate-400 hover:text-slate-600">
                       View Code
@@ -153,7 +146,7 @@ export default async function PreviewPage({ params }: PreviewPageProps) {
                       component
                     </span>
                     <span className="font-mono text-slate-600">
-                      {artifact.file_path}
+                      {artifact.filePath}
                     </span>
                   </summary>
                   <div className="px-4 pb-4">

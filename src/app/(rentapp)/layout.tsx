@@ -1,5 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
+import { requireAuth } from "@/lib/auth/session";
 import { AppSidebar } from "@/components/rentapp/app-sidebar";
 
 export default async function RentAppLayout({
@@ -7,14 +6,7 @@ export default async function RentAppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login");
-  }
+  const user = await requireAuth();
 
   return (
     <div className="min-h-screen flex">

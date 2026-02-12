@@ -4,7 +4,7 @@ import { z } from "zod";
 export const addFeatureTool = tool({
   description:
     "Add a complete feature to the rent tracker app. Use this for high-level features that involve multiple components, pages, or API routes. This creates a feature specification that you should then implement with the other tools.",
-  parameters: z.object({
+  inputSchema: z.object({
     name: z
       .string()
       .describe(
